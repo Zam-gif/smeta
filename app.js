@@ -40,6 +40,7 @@ const EXAMPLES = {
     from: 'ИП Иванов А. А., +7 900 123-45-67',
     to: 'ООО «Ромашка»',
     note: 'Срок выполнения — 5 рабочих дней. Предложение действует 14 дней.',
+    prepay: '50', // КП клиенту: половина вперёд → 21 600 + 21 600
     items: [
       { name: 'Демонтаж старого покрытия', qty: '1', unit: 'усл.', price: '5000' },
       { name: 'Покраска стен', qty: '20', unit: 'м²', price: '1500' },
@@ -50,6 +51,7 @@ const EXAMPLES = {
     from: 'Петрова М. И., офис-менеджер',
     to: 'Директору, Сидорову А. Б.',
     note: 'Закупка на следующий месяц. Доставка бесплатная, оплата по счёту.',
+    prepay: '', // смета закупки: предоплаты нет
     items: [
       { name: 'Бумага А4, 500 листов', qty: '10', unit: 'упак.', price: '2500' },
       { name: 'Картридж для принтера', qty: '2', unit: 'шт', price: '6000' },
@@ -106,10 +108,15 @@ function calc(s) {
   const base = round2(subtotal - discount);
   const vat = s.vatIncluded ? round2((base * v.n) / (100 + v.n)) : round2((base * v.n) / 100);
   const total = s.vatIncluded ? base : round2(base + vat);
+  // Предоплата — процент от итога; остаток = итого − предоплата, чтобы сумма сходилась до копейки
+  const pp = readNum(s.prepay, 100);
+  const prepay = round2((total * pp.n) / 100);
+  const rest = round2(total - prepay);
   return {
     lines, subtotal, base, total,
     discountPct: d.n, discount, badDiscount: d.bad,
     vatPct: v.n, vat, badVat: v.bad,
+    prepayPct: pp.n, prepay, rest, badPrepay: pp.bad,
   };
 }
 
@@ -149,6 +156,10 @@ function totalRows(c, compact = false) {
   if (vatOnTop) rows.push({ label: `НДС ${pct(c.vatPct)}`, value: money(c.vat) });
   rows.push({ label: 'Итого', value: money(c.total), cls: 't-total' });
   if (c.vatPct > 0 && state.vatIncluded) rows.push({ label: `в т.ч. НДС ${pct(c.vatPct)}`, value: money(c.vat), cls: 't-sub' });
+  if (c.prepayPct > 0) {
+    rows.push({ label: `Предоплата ${pct(c.prepayPct)}`, value: money(c.prepay), cls: 't-pay' });
+    rows.push({ label: 'Остаток', value: money(c.rest), cls: 't-pay' });
+  }
   return rows;
 }
 
@@ -172,6 +183,7 @@ function defaultState() {
     discount: '',
     vat: '',
     vatIncluded: false,
+    prepay: '',
     note: '',
     items: [newItem()],
   };
@@ -193,6 +205,7 @@ function load() {
       discount: str(s.discount, ''),
       vat: str(s.vat, ''),
       vatIncluded: s.vatIncluded === true,
+      prepay: str(s.prepay, ''),
       note: str(s.note, ''),
       items: Array.isArray(s.items)
         ? s.items.map((it) => newItem({
@@ -289,6 +302,7 @@ function refresh() {
   });
   markInvalid($('#f-discount'), c.badDiscount, 'Скидка — число от 0 до 100');
   markInvalid($('#f-vat'), c.badVat, 'НДС — число от 0 до 100');
+  markInvalid($('#f-prepay'), c.badPrepay, 'Предоплата — число от 0 до 100');
 
   $('#items-empty').hidden = state.items.length > 0;
   $('#h-price').textContent = `Цена, ${state.currency}`;
@@ -418,6 +432,7 @@ function fillExample() {
     discount: '10',
     vat: '20',
     vatIncluded: false,
+    prepay: ex.prepay,
     items: ex.items.map((it) => newItem(it)),
   });
   renderAll();
@@ -444,7 +459,7 @@ function newDocument() {
 // Перед отправкой: есть хотя бы одна позиция и нет красных полей
 function ready() {
   const c = calc(state);
-  const bad = c.badDiscount || c.badVat || c.lines.some((l) => l.badQty || l.badPrice);
+  const bad = c.badDiscount || c.badVat || c.badPrepay || c.lines.some((l) => l.badQty || l.badPrice);
   if (bad) {
     toast('Исправьте поля, выделенные красным');
     $('[aria-invalid="true"]')?.focus();
