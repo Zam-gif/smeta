@@ -183,7 +183,7 @@ function defaultState() {
     discount: '',
     vat: '',
     vatIncluded: false,
-    prepay: '50',
+    prepay: '',
     note: '',
     items: [newItem()],
   };
